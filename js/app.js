@@ -714,14 +714,22 @@
     var m = D.manual, list = m.kamoku[mdraft.kubun] || [];
     if (list.indexOf(mdraft.kamoku) === -1) mdraft.kamoku = '';
     var back = mdraft.kind === 'back';
-    var s = '<div class="card"><div class="lbl">レシートがない現金・PayPayのお金（カード払いは自動で入るので入れない）</div>'
+    // 「カード」はサーバーが出した人にだけ出る（通知が来ない家族カード）。戻ってきたお金には出さない
+    var canCard = m.pays.indexOf('カード') !== -1;
+    var pays = m.pays.filter(function (p) { return !(back && p === 'カード'); });
+    if (pays.indexOf(mdraft.pay) === -1) mdraft.pay = '現金';
+    var payLabel = { '現金': '💴 現金', 'PayPay': '📱 PayPay', 'カード': '💳 カード' };
+    var s = '<div class="card"><div class="lbl">' + (canCard
+      ? 'レシートがない買い物を入れる。カードは「レシートをもらわなかったとき」だけ（レシートがあるなら撮って送る）'
+      : 'レシートがない現金・PayPayのお金（カード払いは自動で入るので入れない）') + '</div>'
       + '<div class="btns">' + mopts('kind', [['out', '💸 払った'], ['back', '↩️ 戻ってきた（割り勘・返金）']]) + '</div>'
       + (back ? '<div class="sub">払ったお金の一部が戻ってきたとき。選んだ科目から、その金額を引きます（例：飲み会をカードで払って、友達から割り勘でもらった）</div>' : '')
       + '<div class="field"><div class="n">日付</div><input class="box date" type="date" id="mDate" max="' + m.today + '" value="' + attr(mdraft.date) + '"></div>'
       + '<div class="field"><div class="n">金額</div><input class="box" type="text" inputmode="numeric" autocomplete="off" id="mAmt" placeholder="0" value="' + attr(mdraft.amount) + '"></div>'
       + '<div class="field"><div class="n">' + (back ? '何の' : '何に') + '</div><input class="box memo" type="text" maxlength="40" id="mDesc" placeholder="'
       + (back ? '例：飲み会の割り勘' : '例：八百屋・ランチ') + '" value="' + attr(mdraft.desc) + '"></div>'
-      + '<div class="q">' + (back ? '受け取り方' : '払い方') + '</div><div class="btns">' + mopts('pay', m.pays.map(function (p) { return [p, p === '現金' ? '💴 現金' : '📱 PayPay']; })) + '</div>'
+      + '<div class="q">' + (back ? '受け取り方' : '払い方') + '</div><div class="btns">' + mopts('pay', pays.map(function (p) { return [p, payLabel[p] || p]; })) + '</div>'
+      + (mdraft.pay === 'カード' ? '<div class="sub">カードの明細が来たら、自動で本物の明細に置きかわります（二重になりません）。金額は1円までぴったり入れてください</div>' : '')
       + '<div class="q">何の買い物？</div><div class="btns">' + mopts('kubun', [['家計', '家計'], ['事業', 'なおとの事業'], ['事業(ひょい)', 'ひょいの事業']]) + '</div>'
       + '<div class="q">' + (back ? 'どの科目から引く？（元の支払いの科目）' : '科目') + '</div><div class="btns">' + mopts('kamoku', list.map(function (k) { return [k, k]; })) + '</div>'
       + '<button type="button" class="save" id="saveM" style="margin-top:12px">入れる</button></div>';
