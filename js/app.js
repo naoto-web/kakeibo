@@ -707,7 +707,8 @@
   // ─── レシートなしで入れる（現金・PayPay） ───
   var mdraft = null;
   function mInit() {
-    if (!mdraft) mdraft = { kind: 'out', date: D.manual.today, amount: '', desc: '', pay: '現金', kubun: '家計', kamoku: '' };
+    // カードが出る人（ひょい）は最初からカードを選んでおく（12/4 Naoto）
+    if (!mdraft) mdraft = { kind: 'out', date: D.manual.today, amount: '', desc: '', pay: D.manual.pays.indexOf('カード') !== -1 ? 'カード' : '現金', kubun: '家計', kamoku: '' };
   }
   function viewMnew() {
     mInit();
