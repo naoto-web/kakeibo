@@ -513,6 +513,7 @@
     var t = '';
     if (r.state === '読み取り待ち') t += '<span class="tag wait">⏳読み取り待ち</span>';
     else if (r.state === '読めない') t += '<span class="tag new">読めない</span>';
+    else if (r.state === '重複') t += '<span class="tag wait">同じレシート（数えていません）</span>';
     else if (r.pay === '現金') t += '<span class="tag cash">現金など</span>';
     else t += r.linked ? '<span class="tag r">カード明細と一致</span>' : '<span class="tag wait">カード明細待ち</span>';
     if (r.check && r.check !== 'OK') t += '<span class="tag new">合計ずれ</span>';
@@ -544,7 +545,7 @@
     s += '<div class="card">';
     if (!rc.list.length) s += '<div class="sub">まだありません</div>';
     rc.list.forEach(function (r) {
-      var done = r.state === '読み取り済み';
+      var done = r.state === '読み取り済み' || r.state === '重複';
       var title = done ? r.store : (r.state === '読めない' ? '（読めませんでした）' : '（読み取り待ち）');
       var d = done ? md(r.date) + ' ・ ' + r.items.length + '品 ・ ' + r.who
         : md(r.sent) + ' ' + r.sent.substring(11, 16) + 'に送った ・ ' + r.who + ' ・ 写真' + r.photos + '枚';
@@ -556,11 +557,18 @@
   function viewRone() {
     var r = D.receipts.list.filter(function (x) { return x.id === rId; })[0];
     if (!r) return '<div class="empty">このレシートは見つかりません</div><button type="button" class="link" data-go="rlist">‹ レシートの一覧へ</button>';
-    var done = r.state === '読み取り済み';
+    var dup = r.state === '重複';
+    var done = r.state === '読み取り済み' || dup;
     var s = '<button type="button" class="link" data-go="rlist" style="margin:0 0 6px">‹ レシートの一覧へ</button><div class="card">'
       + '<div class="lbl">' + (done ? md(r.date) : md(r.sent) + 'に送った') + ' ・ ' + esc(r.who) + ' ・ ' + (r.pay === '現金' ? '現金など' : 'カード') + ' ・ ' + kubunLabel(r.kubun) + '</div>';
     if (done) {
       s += '<div class="rhead">' + esc(r.store) + '<b>' + yen(r.total) + '<span>円</span></b></div>' + receiptTags(r).replace(/<span class="tag">[^<]*<\/span>/, '');
+      if (dup) {
+        var org = D.receipts.list.filter(function (x) { return x.id === r.dupOf; })[0];
+        s += '<div class="warnbox">もう送ってあるレシート' + (org ? '（' + md(org.sent) + ' ' + org.sent.substring(11, 16) + 'に' + esc(org.who) + 'が送った分）' : '')
+          + 'と同じなので、数えていません（家計にも入れていません）。このまま置いておいても、消しても大丈夫です</div>'
+          + '<button type="button" class="more" data-rnd="' + attr(r.id) + '">同じ日・同じ金額の別の買い物です（数える）</button>';
+      }
       if (r.check && r.check !== 'OK') s += '<div class="warnbox">合計が合いません：' + esc(r.check) + '。読み落としがあるかもしれません（写真を確認）</div>';
       r.items.forEach(function (it) {
         s += '<div class="kv"><span>' + esc(it.name) + '<small>' + esc(it.bunrui) + '</small></span><b' + (it.amount < 0 ? ' class="minus"' : '') + '>' + yen(it.amount) + '</b></div>';
@@ -682,6 +690,11 @@
         var np = el.getAttribute('data-pat');
         if (cur && cur.patient === np) return true;
         call('appReceiptPatient', { id: rId, patient: np }, function () { toast(np ? '受診した人を「' + np + '」にしました' : '受診した人を外しました'); });
+        return true;
+      }
+      if (el.getAttribute('data-rnd')) {
+        if (!confirm('別の買い物として数えますか？')) return true;
+        call('appReceiptNotDup', { id: el.getAttribute('data-rnd') }, function () { toast('数えるようにしました'); });
         return true;
       }
       if (el.getAttribute('data-rdel')) {
