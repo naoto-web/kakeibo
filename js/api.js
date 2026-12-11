@@ -30,6 +30,8 @@ var API = (function () {
   }
 
   function hasKey() { return !!store(KEY_NAME); }
+  // 鍵の目印（前回の画面の写しが、いまの鍵のものかを見分ける用。鍵そのものは写しに入れない）
+  function keyTag() { var k = store(KEY_NAME) || ''; return k ? k.substring(0, 6) : ''; }
   function forgetKey() { store(KEY_NAME, null); }
 
   function call(action, data) {
@@ -67,7 +69,7 @@ var API = (function () {
   }
 
   return {
-    call: call, hasKey: hasKey, forgetKey: forgetKey, setKeyFrom: setKeyFrom,
+    call: call, hasKey: hasKey, keyTag: keyTag, forgetKey: forgetKey, setKeyFrom: setKeyFrom,
     canInstall: canInstall, install: install, isStandalone: isStandalone, isIos: isIos,
     onInstallable: function (f) { onInstallable = f; }
   };
