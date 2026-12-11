@@ -44,27 +44,65 @@
   }
 
   // ─── サーバーとのやりとり ───
-  function call(action, data, onDone) {
-    if (busy) return;
+  // quiet＝うしろで最新を取りに行くだけの読み込み（開いた直後）。前回の中身を出したまま待ち、入力中の画面は描き直さない
+  var waiting = null;
+  function call(action, data, onDone, quiet) {
+    // 読み込み中に押されたボタン（答える・保存など）は、読み込みが終わったら続けて送る
+    if (busy) { if (!quiet) waiting = [action, data, onDone]; return; }
     if (!API.hasKey()) { showNoKey('このスマホにはまだ鍵が入っていません。'); return; }
     busy = true;
     $('reload').className = 'spin';
-    API.call(action, data).then(function (res) {
+    var next = function () {
       busy = false;
       $('reload').className = '';
-      if (res && res.code === 'key') { showNoKey('このスマホの鍵が使えなくなっています。'); return; }
-      if (!res || !res.ok) { showError(res && res.error ? res.error : '読み込めませんでした'); return; }
+      var w = waiting;
+      waiting = null;
+      if (w) { call(w[0], w[1], w[2]); return true; }
+      return false;
+    };
+    API.call(action, data).then(function (res) {
+      if (res && res.code === 'key') { waiting = null; next(); showNoKey('このスマホの鍵が使えなくなっています。'); return; }
+      if (!res || !res.ok) {
+        var msg = res && res.error ? res.error : '読み込めませんでした';
+        if (next()) return;
+        if (quiet && D) toast('最新を取れませんでした（前回の内容を出しています）');
+        else showError(msg);
+        return;
+      }
+      var hadOld = !!D;
       D = res;
+      keep(res);
+      if (next()) return;
+      if (quiet && hadOld && typing()) { renderTop(); return; }
+      var top = $('body').scrollTop;
       render();
+      if (quiet && hadOld) $('body').scrollTop = top;
       if (onDone) onDone(res);
     }).catch(function (err) {
-      busy = false;
-      $('reload').className = '';
+      if (next()) return;
+      if (quiet && D) { toast('通信できませんでした（前回の内容を出しています）'); return; }
       showError('通信できませんでした。電波のいいところで ↻ を押してください（' + (err && err.message ? err.message : err) + '）');
+    });
+  }
+  // 入力の途中か（入力欄のある画面を開いている・どこかの欄にカーソルがある）
+  function typing() {
+    if (tab === 'zandaka' || tab === 'jigyo' || tab === 'rnew' || tab === 'mnew') return true;
+    var a = document.activeElement;
+    return !!a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
+  }
+  // 受け取った中身をこのスマホに写しておく（次に開いたとき、すぐ出すため）。失敗しても画面は動くので、知らせるのは1回だけ
+  var keepWarned = false;
+  function keep(res) {
+    if (!res || !res.home) return;
+    Cache.save(API.keyTag(), res).catch(function (e) {
+      if (keepWarned) return;
+      keepWarned = true;
+      toast('前回の画面を覚えておけませんでした（次に開くとき少し待ちます）：' + (e && e.message ? e.message : e));
     });
   }
   function showNoKey(lead) {
     D = null;
+    Cache.clear().catch(function () {});
     $('body').innerHTML = '<div class="card"><b>' + esc(lead) + '</b>'
       + '<div class="sub">なおとから届いた「鍵つきのリンク」をこのスマホで1回開くと、使えるようになります。</div>'
       + '<div class="sub" style="margin-top:10px">ホーム画面に置いたアプリで開いている場合（iPhoneなど）は、リンクを長押しでコピーして、下に貼り付けてください。</div>'
@@ -798,6 +836,15 @@
   function render() {
     if (!D) return;
     if ((/^r/.test(tab) && !D.receipts) || (tab === 'mnew' && !D.manual)) tab = 'home';
+    renderTop();
+    var views = { home: viewHome, pending: viewPending, shikin: viewShikin, jigyo: viewJigyo, zandaka: viewZandaka, rnew: viewRnew, rlist: viewRlist, rone: viewRone, mnew: viewMnew };
+    $('body').innerHTML = views[tab]();
+    var hl = /^r|^mnew$/.test(tab) ? 'home' : tab;
+    var tabs = $('tabs').querySelectorAll('button');
+    for (var i = 0; i < tabs.length; i++) tabs[i].className = tabs[i].getAttribute('data-tab') === hl ? 'on' : '';
+  }
+  // 上の帯（題・更新時刻・確認待ちの数）だけ直す
+  function renderTop() {
     var titles = { home: '家計簿', pending: 'この支払い何？', shikin: '資金繰り', jigyo: '事業', zandaka: '残高を入れる', rnew: 'レシートを送る', rlist: 'レシート', rone: 'レシート', mnew: 'レシートなしで入れる' };
     $('title').textContent = titles[tab];
     var n = pendingCount();
@@ -810,11 +857,6 @@
     $('topSub').textContent = sub;
     $('badge').hidden = n === 0;
     $('badge').textContent = n;
-    var views = { home: viewHome, pending: viewPending, shikin: viewShikin, jigyo: viewJigyo, zandaka: viewZandaka, rnew: viewRnew, rlist: viewRlist, rone: viewRone, mnew: viewMnew };
-    $('body').innerHTML = views[tab]();
-    var hl = /^r|^mnew$/.test(tab) ? 'home' : tab;
-    var tabs = $('tabs').querySelectorAll('button');
-    for (var i = 0; i < tabs.length; i++) tabs[i].className = tabs[i].getAttribute('data-tab') === hl ? 'on' : '';
   }
   function showTab(name) {
     tab = name;
@@ -828,7 +870,7 @@
     while (el && el !== this && !el.getAttribute('data-tab')) el = el.parentNode;
     if (el && el !== this && D) showTab(el.getAttribute('data-tab'));
   });
-  $('reload').addEventListener('click', function () { call('appLoad'); });
+  $('reload').addEventListener('click', function () { if (!busy) call('appLoad'); });
   API.onInstallable(function () { if (D && tab === 'home') render(); });
   $('body').addEventListener('click', function (e) {
     var el = e.target;
@@ -871,5 +913,13 @@
     if (document.visibilityState === 'visible' && tab !== 'zandaka' && tab !== 'jigyo' && tab !== 'rnew' && tab !== 'mnew' && Date.now() - loadedAt > 5 * 60 * 1000) { loadedAt = Date.now(); call('appLoad'); }
   });
 
-  call('appLoad');
+  // 開いたらすぐ、このスマホに写してある前回の中身を出す（上の帯の時刻が前回のもの）。うしろで最新を取って差し替える
+  if (API.hasKey()) {
+    Cache.load(API.keyTag()).then(function (old) {
+      if (!old || D) return;
+      try { D = old; render(); }
+      catch (e) { D = null; $('body').innerHTML = '<div class="loading">読み込み中…</div>'; }
+    }).catch(function () {});
+  }
+  call('appLoad', null, null, true);
 })();
